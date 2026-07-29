@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Environnements virtuels
+venv/
+.venv/
+env/
+
+# Notebooks Jupyter / Colab
+.ipynb_checkpoints/
+
+# Fichiers système
+.DS_Store
+Thumbs.db
+
+# Figures générées localement (si vous ajoutez des exports plt.savefig)
+*.png
+*.pdf
+!docs/*.png
