@@ -295,6 +295,7 @@ Tout se règle dans `main.py` :
 - **Convention du gain en pouvoir d'achat** : référence = euros d'aujourd'hui ; capital initial à la
   date 0 ; versement mensuel en fin de mois, déflaté par interpolation géométrique de l'inflation de
   l'année. L'écart avec une convention annuelle est de l'ordre de 1 % des versements d'une année.
+- Cash en attente d'investissement non-modélisé (compte espèces PEA par exemple)
 - **Écart déterministe / Monte-Carlo sur les gains** : la moyenne Monte-Carlo du gain est plus basse que
   le déterministe (ex. PEA : 640 contre 1417). Les PS ne portent que sur les gains positifs (fonction
   concave du gain) : avec une forte dispersion, la moyenne des gains nets est inférieure au gain net du
