@@ -187,7 +187,8 @@ class Portefeuille:
                              if p.nom in excedents else None)
 
         cles = ["capital_nominal", "capital_reel", "gain_nominal", "gain_reel",
-                "gain_nominal_deflate"]
+                "gain_nominal_deflate",
+                "temoin_capital_nominal", "temoin_capital_reel", "temoin_gain_reel"]
         self.resultats_mc = {
             cle: sum(p.resultats_mc[cle] for p in self.placements)
             for cle in cles
@@ -316,6 +317,22 @@ class Portefeuille:
         idx = self._index_annee(annee)
         return sum(p.historique[idx]["gain_reel"] for p in self.placements)
 
+    def temoin_capital_total(self, annee=None):
+        """
+        Capital réel (euros d'aujourd'hui) d'un compte à 0 % qui aurait reçu tous
+        les versements programmés de tous les placements (projection déterministe).
+        """
+        idx = self._index_annee(annee)
+        return sum(p.historique[idx]["temoin_capital_reel"] for p in self.placements)
+
+    def temoin_gain_total(self, annee=None):
+        """
+        Gain en pouvoir d'achat du compte à 0 % (déterministe) : négatif dès que
+        l'inflation est positive. C'est la perte due à l'inflation seule.
+        """
+        idx = self._index_annee(annee)
+        return sum(p.historique[idx]["temoin_gain_reel"] for p in self.placements)
+
     def historique_capital_total(self):
         """Liste du capital réel total, année par année (déterministe)."""
         n = self.annees_projection
@@ -397,7 +414,12 @@ class Portefeuille:
             "capital_moyen", "capital_ecart_type", "capital_minimum",
             "gain_moyen", "gain_ecart_type", "gain_minimum",
             "proba_capital_sous_seuil" : {seuil: probabilité, ...},
-            "proba_gain_sous_seuil"    : {seuil: probabilité, ...}
+            "proba_gain_sous_seuil"    : {seuil: probabilité, ...},
+            "temoin_capital_moyen", "temoin_gain_moyen" : capital réel et gain en
+                pouvoir d'achat moyens du compte à 0 % (tous les versements
+                programmés laissés sans rendement),
+            "proba_sous_temoin" : part des scénarios où le capital réel du
+                portefeuille finit SOUS celui du compte à 0 % (même simulation).
         """
         if self.resultats_mc is None:
             raise ValueError("Aucune projection Monte-Carlo disponible. "
@@ -417,6 +439,11 @@ class Portefeuille:
             "proba_capital_sous_seuil": {},
             "proba_gain_sous_seuil": {},
         }
+        if "temoin_capital_reel" in self.resultats_mc:
+            temoin_cap = self.resultats_mc["temoin_capital_reel"][:, idx]
+            resultat["temoin_capital_moyen"] = float(np.mean(temoin_cap))
+            resultat["temoin_gain_moyen"] = float(np.mean(self.resultats_mc["temoin_gain_reel"][:, idx]))
+            resultat["proba_sous_temoin"] = float(np.mean(capitaux < temoin_cap))
 
         for seuil in (seuils_capital or []):
             resultat["proba_capital_sous_seuil"][seuil] = float(np.mean(capitaux < seuil))

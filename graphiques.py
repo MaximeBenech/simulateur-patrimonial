@@ -17,7 +17,7 @@ import matplotlib.pyplot as plt
 # Graphiques déterministes (généralisation du script de base)
 # =======================================================================
 
-def tracer_deterministe(portefeuille, cle, titre, ylabel):
+def tracer_deterministe(portefeuille, cle, titre, ylabel, avec_temoin=False):
     """
     Trace, pour chaque placement, l'évolution de `cle` (ex: "capital_reel")
     issue de la projection déterministe (placement.historique). Reprend le
@@ -32,6 +32,10 @@ def tracer_deterministe(portefeuille, cle, titre, ylabel):
         "capital_nominal", "capital_reel", "gain_nominal" ou "gain_reel".
     titre : str
     ylabel : str
+    avec_temoin : bool, optionnel (défaut False)
+        Ajoute, pour chaque placement, un pointillé de la même couleur : ce que vaudrait
+        le même argent laissé sur un compte à 0 % (seulement pour les capitaux et le
+        gain en pouvoir d'achat).
     """
     annees = list(range(1, portefeuille.annees_projection + 1))
 
@@ -43,6 +47,10 @@ def tracer_deterministe(portefeuille, cle, titre, ylabel):
             f"{valeurs[-1]:.0f} €", (annees[-1], valeurs[-1]),
             xytext=(6, 0), textcoords="offset points", fontsize=9, color=p.couleur,
         )
+        if avec_temoin:
+            t = _serie_temoin_deterministe([p], cle)
+            if t is not None:
+                plt.plot(annees, t, linestyle="--", linewidth=1.2, color=p.couleur, alpha=0.7)
 
     plt.title(titre)
     plt.xlabel("Année")
@@ -57,7 +65,7 @@ def tracer_deterministe(portefeuille, cle, titre, ylabel):
 # 4.2.1 / 4.2.2 — Comparaison des capitaux / gains avec incertitude (MC)
 # =======================================================================
 
-def _comparer_avec_incertitude(portefeuille, cle, titre, ylabel):
+def _comparer_avec_incertitude(portefeuille, cle, titre, ylabel, avec_temoin=False):
     """Fonction interne, partagée par comparer_capitaux() et comparer_gains()."""
     if portefeuille.resultats_mc is None:
         raise ValueError("Aucune projection Monte-Carlo disponible. "
@@ -76,6 +84,11 @@ def _comparer_avec_incertitude(portefeuille, cle, titre, ylabel):
             annees, moyenne - ecart_type, moyenne + ecart_type,
             color=p.couleur, alpha=0.15,
         )
+        if avec_temoin:
+            t = _temoin_mc(p.resultats_mc, cle)
+            if t is not None:
+                ax.plot(annees, t.mean(axis=0), linestyle="--", linewidth=1.2,
+                        color=p.couleur, alpha=0.7)
 
     ax.set_title(titre)
     ax.set_xlabel("Année")
@@ -86,29 +99,33 @@ def _comparer_avec_incertitude(portefeuille, cle, titre, ylabel):
     plt.show()
 
 
-def comparer_capitaux(portefeuille, cle="capital_reel"):
+def comparer_capitaux(portefeuille, cle="capital_reel", avec_temoin=False):
     """
     Courbes d'évolution du capital de chaque placement (moyenne des
     scénarios Monte-Carlo), avec une zone ombrée représentant
-    moyenne ± 1 écart-type (incertitude).
+    moyenne ± 1 écart-type (incertitude). avec_temoin=True ajoute, pour chaque
+    placement, un pointillé de même couleur : le même argent sur un compte à 0 %.
     """
     _comparer_avec_incertitude(
         portefeuille, cle,
         titre="Évolution du capital (moyenne ± 1 écart-type, Monte-Carlo)",
         ylabel="€ constants" if "reel" in cle else "€ nominaux",
+        avec_temoin=avec_temoin,
     )
 
 
-def comparer_gains(portefeuille, cle="gain_reel"):
+def comparer_gains(portefeuille, cle="gain_reel", avec_temoin=False):
     """
     Courbes d'évolution du gain net de chaque placement (moyenne des
     scénarios Monte-Carlo), avec une zone ombrée représentant
-    moyenne ± 1 écart-type (incertitude).
+    moyenne ± 1 écart-type (incertitude). avec_temoin=True ajoute, pour chaque
+    placement, un pointillé de même couleur : le même argent sur un compte à 0 %.
     """
     _comparer_avec_incertitude(
         portefeuille, cle,
         titre="Évolution du gain net (moyenne ± 1 écart-type, Monte-Carlo)",
         ylabel="€ constants" if "reel" in cle else "€ nominaux",
+        avec_temoin=avec_temoin,
     )
 
 
@@ -180,6 +197,18 @@ def histogramme_patrimoine_final(portefeuille, cle="capital_reel", n_bins=30, ti
                label=p.nom, color=p.couleur)
         bas += hauteurs
 
+    # Compte à 0 % : ligne verticale à la valeur moyenne du témoin, et part des scénarios
+    # où le portefeuille finit en dessous (même simulation).
+    temoin = _temoin_mc(portefeuille.resultats_mc, cle)
+    if temoin is not None:
+        valeur_t = float(temoin[:, -1].mean())
+        part = float(np.mean(total < temoin[:, -1]))
+        ax.axvline(valeur_t, linestyle="--", linewidth=1.8, color=COULEUR_TEMOIN,
+                   label=f"{LIBELLE_TEMOIN} : {valeur_t:.0f} € ({100 * part:.0f} % des scénarios en dessous)")
+        # l'axe doit pouvoir montrer la ligne même si elle sort de la plage des barres
+        gauche, droite = ax.get_xlim()
+        marge = 0.03 * (droite - gauche)
+        ax.set_xlim(min(gauche, valeur_t - marge), max(droite, valeur_t + marge))
     ax.set_title(titre or f"Distribution du patrimoine final ({n_simulations} scénarios)")
     ax.set_xlabel(f"{cle.replace('_', ' ')} (€)")
     ax.set_ylabel("Nombre de scénarios")
@@ -251,6 +280,58 @@ def _etiqueter_valeurs(ax, annees, valeurs, annees_choisies, couleur="black",
                     fontweight="bold" if (gras_dernier and a == n) else "normal")
 
 
+# Témoin « compte à 0 % » : tous les versements programmés laissés sur un compte sans
+# rendement (voir simulation.py). Tracé en pointillés gris sur les graphiques où la
+# comparaison a un sens (capital réel, gain en pouvoir d'achat).
+COULEUR_TEMOIN = "#6b6b6b"
+LIBELLE_TEMOIN = "Compte à 0 %"
+_CLE_TEMOIN = {
+    "capital_reel": "temoin_capital_reel",
+    "capital_nominal": "temoin_capital_nominal",
+    "gain_reel": "temoin_gain_reel",
+}
+
+
+def _serie_temoin_deterministe(placements, cle):
+    """Somme des témoins déterministes des `placements` (liste), année par année, ou None."""
+    ck = _CLE_TEMOIN.get(cle)
+    if ck is None or not placements or any(not p.historique for p in placements):
+        return None
+    if any(ck not in h for p in placements for h in p.historique):
+        return None
+    return np.sum([[h[ck] for h in p.historique] for p in placements], axis=0)
+
+
+def _temoin_mc(resultats, cle):
+    """Tableau (n_simulations, annees) du témoin Monte-Carlo pour `cle`, ou None."""
+    ck = _CLE_TEMOIN.get(cle)
+    if ck is None or resultats is None or ck not in resultats:
+        return None
+    return resultats[ck]
+
+
+def _tracer_temoin(ax, annees, valeurs, legende=True, annoter="dessous", sous=True):
+    """
+    Ligne pointillée grise du compte à 0 %, avec sa valeur finale.
+    legende=True : entrée dans la légende ; annoter : "dessous" (sous la courbe),
+    "droite" (texte à droite, pour les graphes à marge droite) ou None ;
+    sous : pour "droite", écrit le texte sous le point (True) ou au-dessus (False), afin
+    de ne pas chevaucher l'étiquette d'une courbe voisine.
+    """
+    ax.plot(annees, valeurs, linestyle="--", linewidth=1.8, color=COULEUR_TEMOIN,
+            label=LIBELLE_TEMOIN if legende else None, zorder=4)
+    if annoter == "dessous":
+        ax.annotate(f"{valeurs[-1]:.0f} €", (annees[-1], valeurs[-1]), xytext=(-4, -8),
+                    textcoords="offset points", ha="right", va="top", fontsize="small",
+                    color=COULEUR_TEMOIN, fontweight="bold",
+                    bbox=dict(boxstyle="round,pad=0.15", facecolor="white", edgecolor="none", alpha=0.85))
+    elif annoter == "droite":
+        ax.annotate(f"{LIBELLE_TEMOIN}\n{valeurs[-1]:.0f} €", (annees[-1], valeurs[-1]),
+                    xytext=(5, -7 if sous else 7), textcoords="offset points",
+                    va="top" if sous else "bottom", fontsize="small",
+                    color=COULEUR_TEMOIN)
+
+
 def _dessiner_deterministe_total(ax, portefeuille, cle, etiquettes=None):
     """
     Projection déterministe du PORTEFEUILLE : aires empilées par placement
@@ -271,6 +352,9 @@ def _dessiner_deterministe_total(ax, portefeuille, cle, etiquettes=None):
         ax.axhline(0, color="#555555", linewidth=0.8)
     total = np.sum(series, axis=0)
     ax.plot(annees, total, color="black", linewidth=1.5)
+    temoin = _serie_temoin_deterministe(portefeuille.placements, cle)
+    if temoin is not None:
+        _tracer_temoin(ax, annees, temoin)
     if etiquettes is None:
         ax.annotate(f"{total[-1]:.0f} €", (annees[-1], total[-1]), xytext=(-4, 6),
                     textcoords="offset points", ha="right", fontsize="small", fontweight="bold")
@@ -310,6 +394,9 @@ def _dessiner_mc_total(ax, portefeuille, cle, bande="percentiles", niveaux=(10, 
     couleur = "#444444"
     ax.fill_between(annees, bas, haut, color=couleur, alpha=0.2, label=etiquette)
     ax.plot(annees, moyenne, marker="o", linewidth=2.2, color=couleur, label="moyenne")
+    temoin = _temoin_mc(portefeuille.resultats_mc, cle)
+    if temoin is not None:
+        _tracer_temoin(ax, annees, temoin.mean(axis=0))
     if etiquettes is None:
         ax.annotate(f"{moyenne[-1]:.0f} €", (annees[-1], moyenne[-1]), xytext=(-4, 6),
                     textcoords="offset points", ha="right", fontsize="small", fontweight="bold")
@@ -355,6 +442,8 @@ def _dessiner_scenarios(ax, portefeuille, cle, placement=None, niveaux=(10, 90),
     cycle = plt.rcParams["axes.prop_cycle"].by_key()["color"]
     n = 0
     noms_scenarios = list(portefeuille.resultats_scenarios)
+    temoin = None
+    finales = []
     for i, (nom, pf_s) in enumerate(portefeuille.resultats_scenarios.items()):
         if placement is None:
             valeurs = pf_s.resultats_mc[cle]
@@ -369,7 +458,13 @@ def _dessiner_scenarios(ax, portefeuille, cle, placement=None, niveaux=(10, 90),
         moyenne = valeurs.mean(axis=0)
         bas, haut = np.percentile(valeurs, niveaux, axis=0)
         couleur = COULEURS_SCENARIOS.get(nom, cycle[i % len(cycle)])
+        if temoin is None:
+            # le témoin ne dépend pas du scénario de rendement (mêmes versements et
+            # même inflation dans tous les scénarios) : on le lit dans le premier
+            res = pf_s.resultats_mc if placement is None else cibles[0].resultats_mc
+            temoin = _temoin_mc(res, cle)
 
+        finales.append(moyenne[-1])
         ax.plot(annees, moyenne, marker="o", linewidth=2.2, label=nom, color=couleur)
         ax.fill_between(annees, bas, haut, color=couleur, alpha=0.15)
         ax.annotate(f"{moyenne[-1]:.0f} €", (annees[-1], moyenne[-1]),
@@ -379,6 +474,11 @@ def _dessiner_scenarios(ax, portefeuille, cle, placement=None, niveaux=(10, 90),
             _etiqueter_valeurs(ax, annees, moyenne, _annees_a_etiqueter(etiquettes[nom], n),
                                couleur=couleur, dessous=dessous, gras_dernier=False)
 
+    if temoin is not None:
+        serie_t = temoin.mean(axis=0)
+        # texte sous la courbe du témoin s'il finit sous tous les scénarios, au-dessus sinon
+        _tracer_temoin(ax, np.arange(1, n + 1), serie_t, legende=False, annoter="droite",
+                       sous=serie_t[-1] <= min(finales))
     ax.set_xlabel("Année")
     ax.legend(title=f"Scénario (bande {niveaux[0]}–{niveaux[1]} %)", fontsize="small",
               title_fontsize="small", loc="upper left")
@@ -528,6 +628,10 @@ def page_synthese(portefeuille, format="ecran", afficher=True, bande="percentile
         colonne 3  scénarios de rendement (moyenne + bande par scénario)
         ligne 1 = capital réel, ligne 2 = gain en pouvoir d'achat (net de PS, euros d'aujourd'hui)
 
+    Chaque graphe porte une ligne pointillée grise « Compte à 0 % » : tout l'argent
+    programmé (capital initial + versements, avant plafonds) laissé sur un compte
+    sans rendement. L'écart avec la courbe des placements est ce qu'ils rapportent ;
+    sa valeur en gain est la perte de pouvoir d'achat due à la seule inflation.
     Chaque ligne partage la même échelle verticale, pour comparer directement
     les trois colonnes. `bande` : "percentiles" (10–90 %) ou "ecart_type".
 

@@ -12,7 +12,58 @@ Par-dessus, des **détails optionnels** que l'on active placement par placement 
 prélèvements sociaux propres à chaque placement, scénarios de rendement, poches
 (assurance vie en fonds euros / obligations / actions), plafonds de versement.
 
-## Nouveautés de cette version (26 novembre 2026)
+## Nouveautés du 10 décembre 2026 : le « compte à 0 % » comme témoin
+
+**Ce qui est ajouté.** Une ligne de comparaison : que vaudrait tout l'argent programmé s'il était
+simplement laissé sur un compte courant, sans aucun rendement ? Ce témoin reçoit le capital initial de
+chaque placement et **tous les versements mensuels programmés, avant plafonds** (même si un plafond
+refuserait une partie de l'argent dans le placement). Il ne subit ni frais ni prélèvements sociaux, et
+ne perd que par l'inflation.
+
+**Pourquoi.** Le gain en pouvoir d'achat d'un placement n'est lisible que par rapport à une référence :
+« ne rien faire » n'est pas « garder son pouvoir d'achat », car l'inflation grignote déjà l'argent
+dormant. L'écart entre la courbe des placements et le témoin mesure ce que les placements rapportent
+réellement ; la valeur du témoin sur le graphe des gains est la perte due à l'inflation seule.
+
+**Les formules** (F(t) = inflation cumulée jusqu'à t, K le capital initial, v_k les versements programmés
+à la date t_k, tous en euros) :
+
+    capital nominal du témoin  = K + somme_k v_k
+    capital réel du témoin     = (K + somme_k v_k) / F(T)
+    gain du témoin (pouvoir d'achat) = (K + somme_k v_k) / F(T)  -  ( K + somme_k v_k / F(t_k) )
+
+Un placement à 0 % sans prélèvement ni frais retombe exactement sur ce témoin tant qu'aucun plafond
+n'est atteint ; en Monte-Carlo, le témoin d'une simulation utilise les mêmes versements tirés et la
+même inflation que les placements de cette simulation (comparaison sur le même argent).
+
+**Où il apparaît.**
+
+| Graphique | Rendu |
+|---|---|
+| Page 1, distribution du patrimoine final | ligne verticale pointillée grise, avec la part des scénarios qui finissent en dessous |
+| Page 2, déterministe (capital et gain) | ligne pointillée grise et sa valeur finale |
+| Page 2, Monte-Carlo (capital et gain) | moyenne du témoin en pointillés |
+| Page 2, scénarios de rendement (capital et gain) | même ligne, étiquetée à droite (elle ne dépend pas du scénario) |
+| Page 3, scénarios du PEA | témoin calculé sur les seuls versements du PEA |
+| Console | ligne « Compte à 0 % » du tableau déterministe, moyenne Monte-Carlo et part des scénarios sous le témoin |
+
+`comparer_capitaux`, `comparer_gains` et `tracer_deterministe` acceptent `avec_temoin=True` (un
+pointillé de la couleur de chaque placement).
+
+**Exemple (configuration de `main.py`, 8 ans).** Gain déterministe en pouvoir d'achat : environ
+-14 000 € pour le témoin contre -335 € pour le portefeuille : laisser l'argent dormir perd environ
+14 000 € de pouvoir d'achat, et les placements en récupèrent presque la totalité. En Monte-Carlo, le
+portefeuille finit sous le témoin dans environ 13 % des scénarios.
+
+**Ce qui est dans le code.** `simulation.py` : trois nouvelles clés par année (`temoin_capital_nominal`,
+`temoin_capital_reel`, `temoin_gain_reel`) dans `historique` et dans les résultats Monte-Carlo ;
+`portefeuille.py` : `temoin_capital_total()`, `temoin_gain_total()` et trois nouvelles entrées de
+`statistiques_risque()` (`temoin_capital_moyen`, `temoin_gain_moyen`, `proba_sous_temoin`) ;
+`graphiques.py` : tracé commun du témoin. **Aucun résultat existant n'est modifié** (sorties de
+`main.py` identiques à la version précédente, aux lignes ajoutées près). Tests : T16a à T16i dans
+`test_fonctionnalites.py`.
+
+## Nouveautés du 26 novembre 2026
 
 Cette version regroupe des ajouts, des corrections et une correction de fond sur le calcul
 du gain. Les **capitaux sont strictement identiques à ceux de la version précédente** (vérifié
@@ -267,7 +318,8 @@ Tout se règle dans `main.py` :
 
 - hypothèses de chaque placement, tableau déterministe (avec le taux de PS appliqué),
   statistiques de risque Monte-Carlo, état des plafonds, comparaison des scénarios ;
-- 3 pages de graphiques (sous-graphiques, grandes figures à faire défiler) :
+- 3 pages de graphiques (sous-graphiques, grandes figures à faire défiler), chacune avec la ligne
+  pointillée grise « Compte à 0 % » là où la comparaison a un sens (voir plus haut) :
   - **page 1** (`page_repartition`) : résultat général, distribution du patrimoine final
     décomposée par placement (plage tronquée aux percentiles 0,1–99,9 %) ;
   - **page 2** (`page_synthese`) : 2 lignes (capital réel / gain en pouvoir d'achat) x 3 colonnes
@@ -300,6 +352,10 @@ Tout se règle dans `main.py` :
   concave du gain) : avec une forte dispersion, la moyenne des gains nets est inférieure au gain net du
   scénario moyen. Ce n'est pas une erreur de calcul.
 
+- **Compte à 0 %** : témoin sans frais ni fiscalité, qui suppose que l'argent programmé est effectivement
+  mis de côté chaque mois (en réalité, de l'argent dormant sur un compte peut aussi être dépensé).
+  En Monte-Carlo, c'est la moyenne du témoin qui est tracée ; il varie peu, car seule l'inflation
+  (commune à tous) et les versements tirés l'affectent.
 - **Impôt sur le revenu non modélisé, volontairement** : il varie selon les revenus du foyer, l'année, la législation, le produit et les options choisies (ex. barème progressif ou PFU, case 2OP). Tous les résultats et graphiques sont donc *après prélèvements sociaux, avant impôt sur le revenu* (c'est aussi écrit dans les titres). Même remarque pour tout placement ajouté (ex. PER, dont la fiscalité est propre).
   Seuls les prélèvements sociaux sont modélisés. Le PEL ouvert
   depuis 2018 est soumis chaque année au PFU (12,8 % d'IR en plus des 17,2 % de PS) ; l'assurance

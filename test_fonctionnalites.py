@@ -243,4 +243,60 @@ cap_reel = pfa.resultats_mc["capital_reel"]   # = 1000 / F
 check("T15g MC inflation aléatoire : gain_reel = capital_reel - 1000 (capital seul versé)",
       np.allclose(pfa.resultats_mc["gain_reel"], cap_reel - 1000, rtol=0, atol=1e-8))
 
+# ---------- T16 : témoin « compte à 0 % » (tous les versements programmés, sans rendement)
+# a) un placement à 0 %, sans PS ni frais, retombe exactement sur le témoin (déterministe)
+p00 = Placement(nom="P0", capital_initial=2000, versement_mensuel=150, taux_moyen=0.0, ps=False)
+h00 = det(p00, 8, infl=0.02)
+check("T16a placement à 0 % == témoin (capital nominal, capital réel, gain en pouvoir d'achat)",
+      all(approx(h["capital_nominal"], h["temoin_capital_nominal"]) and approx(h["capital_reel"], h["temoin_capital_reel"])
+          and approx(h["gain_reel"], h["temoin_gain_reel"]) for h in h00))
+# b) sans inflation, le témoin ne perd rien
+hs = det(p00, 8, infl=0.0)
+check("T16b inflation 0 : gain du témoin = 0 et capital réel = versé cumulé",
+      all(approx(h["temoin_gain_reel"], 0.0) for h in hs) and approx(hs[-1]["temoin_capital_reel"], 2000 + 96 * 150))
+# c) 1000 EUR seuls, 8 ans, 2 % : -146,6 (même chiffre que le post)
+hzt = det(Placement(nom="T1000", capital_initial=1000, versement_mensuel=0, taux_moyen=0.04), 8, infl=0.02)[-1]
+check("T16c 1000 EUR à 0 % : gain du témoin = 1000/1,02^8 - 1000, quel que soit le rendement du placement",
+      approx(hzt["temoin_gain_reel"], 1000 / 1.02 ** 8 - 1000) and approx(hzt["temoin_capital_nominal"], 1000))
+# d) versements mensuels : formule explicite du gain du témoin
+hm2 = det(Placement(nom="TM", capital_initial=500, versement_mensuel=120, taux_moyen=0.03), 3, infl=0.025)[-1]
+verse_prevu_reel = 500 + sum(120 / 1.025 ** (m / 12) for m in range(1, 37))
+check("T16d témoin avec versements : (versé nominal)/F - versements déflatés à leur mois",
+      approx(hm2["temoin_gain_reel"], (500 + 36 * 120) / 1.025 ** 3 - verse_prevu_reel))
+# e) plafond atteint : le témoin garde TOUT l'argent programmé, le placement seulement ce qui est accepté
+pp = Placement(nom="PL", capital_initial=900, versement_mensuel=100, taux_moyen=0.0, ps=False, plafond=1000)
+hp = det(pp, 1, infl=0.0)[-1]
+check("T16e plafond 1000 atteint : capital placement 1000, témoin 900 + 12*100 = 2100",
+      approx(hp["capital_nominal"], 1000) and approx(hp["temoin_capital_nominal"], 2100))
+# f) Monte-Carlo sans aléa == déterministe pour le témoin
+check("T16f MC sans aléa == déterministe (témoin, 3 clés)",
+      all(approx(pfm.resultats_mc[c][0, i], pfm.placements[0].historique[i][c])
+          for c in ("temoin_capital_nominal", "temoin_capital_reel", "temoin_gain_reel") for i in range(6)))
+# g) inflation et versements aléatoires : un placement à 0 % == témoin, simulation par simulation
+pfz = Portefeuille(inflation_moyenne=0.02, inflation_volatilite=0.01, ps_global=0.0)
+pfz.ajouter_placement(Placement(nom="Z", capital_initial=3000, versement_mensuel=200, versement_incertitude=80,
+                                taux_moyen=0.0, volatilite=0.0, ps=False))
+pfz.projeter_monte_carlo(5, 300, rng=np.random.default_rng(3))
+r = pfz.resultats_mc
+check("T16g MC aléatoire : placement à 0 % == témoin, simulation par simulation",
+      all(np.allclose(r[a], r[b], rtol=0, atol=1e-8) for a, b in [("capital_nominal", "temoin_capital_nominal"),
+          ("capital_reel", "temoin_capital_reel"), ("gain_reel", "temoin_gain_reel")]))
+# h) le témoin utilise les versements demandés : avec plafond atteint en MC, il dépasse le capital nominal
+pfp = Portefeuille(inflation_moyenne=0.0, inflation_volatilite=0.0, ps_global=0.0)
+pfp.ajouter_placement(Placement(nom="PL", capital_initial=900, versement_mensuel=100, taux_moyen=0.0, volatilite=0.0, ps=False, plafond=1000))
+pfp.projeter_monte_carlo(1, 5, rng=np.random.default_rng(4))
+check("T16h MC avec plafond : témoin = 2100, placement = 1000",
+      approx(pfp.resultats_mc["temoin_capital_nominal"][0, -1], 2100) and approx(pfp.resultats_mc["capital_nominal"][0, -1], 1000))
+# i) agrégats du Portefeuille : somme des placements, statistiques de risque
+pfs = Portefeuille(inflation_moyenne=0.02, inflation_volatilite=0.01, ps_global=0.186)
+pfs.ajouter_placement(Placement(nom="A", capital_initial=1000, versement_mensuel=100, taux_moyen=0.04, volatilite=0.1))
+pfs.ajouter_placement(Placement(nom="B", capital_initial=500, versement_mensuel=50, taux_moyen=0.01))
+pfs.projeter_deterministe(4); pfs.projeter_monte_carlo(4, 400, rng=np.random.default_rng(5))
+st = pfs.statistiques_risque()
+check("T16i portefeuille : témoin = somme des placements ; stats cohérentes",
+      approx(pfs.temoin_capital_total(), sum(p.historique[-1]["temoin_capital_reel"] for p in pfs.placements))
+      and approx(pfs.temoin_gain_total(), sum(p.historique[-1]["temoin_gain_reel"] for p in pfs.placements))
+      and approx(st["temoin_gain_moyen"], pfs.resultats_mc["temoin_gain_reel"][:, -1].mean())
+      and 0.0 <= st["proba_sous_temoin"] <= 1.0 and st["temoin_gain_moyen"] < 0)
+
 print("\nTOUS LES TESTS PASSENT" if ok_all else "\nECHECS PRÉSENTS")

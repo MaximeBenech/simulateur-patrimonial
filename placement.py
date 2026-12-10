@@ -227,13 +227,16 @@ class Placement:
     historique : list[dict]
         Rempli par projeter_deterministe(). Une entrée par année :
         {"annee", "capital_nominal", "capital_reel", "gain_nominal",
-         "gain_reel", "gain_nominal_deflate", "verse_reel"} (+
+         "gain_reel", "gain_nominal_deflate", "verse_reel", "temoin_capital_nominal",
+         "temoin_capital_reel", "temoin_gain_reel"} (+
         "poches_capital_reel" s'il y a des poches). "gain_reel" est le gain en
         pouvoir d'achat (euros d'aujourd'hui, versements déflatés à leur date).
+        Les clés "temoin_*" décrivent un compte à 0 % qui recevrait tous les
+        versements programmés (voir simulation.py).
     resultats_mc : dict[str, numpy.ndarray] ou None
         Rempli par projeter_monte_carlo(). Clés "capital_nominal",
-        "capital_reel", "gain_nominal", "gain_reel", "gain_nominal_deflate",
-        chacune un tableau de forme (n_simulations, n_annees).
+        "capital_reel", "gain_nominal", "gain_reel", "gain_nominal_deflate" et les
+        trois clés "temoin_*", chacune un tableau de forme (n_simulations, n_annees).
     resultats_poches : dict[str, numpy.ndarray] ou None
         Capital réel de chaque poche, (n_simulations, n_annees), s'il y a des
         poches.

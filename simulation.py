@@ -71,6 +71,18 @@ comme dans la loi). Chaque versement mensuel est déflaté à son mois, avec une
 interpolation géométrique de l'inflation à l'intérieur de l'année. Sans
 inflation, gain_reel == gain_nominal. L'ancienne définition reste disponible
 sous la clé "gain_nominal_deflate".
+
+Remarque de conception (témoin « compte à 0 % »)
+-------------------------------------------------
+Pour juger ce que rapportent les placements, on calcule aussi un TÉMOIN : tout
+l'argent programmé (capital initial + tous les versements mensuels demandés, AVANT
+plafond) laissé sur un compte courant sans aucun rendement ni prélèvement. Clés
+"temoin_capital_nominal" (le versé cumulé), "temoin_capital_reel" (divisé par
+l'inflation cumulée) et "temoin_gain_reel" (capital réel du témoin moins les
+versements déflatés à leur date : la perte de pouvoir d'achat due à la seule
+inflation). Un placement à 0 % sans prélèvement retombe exactement sur ce témoin
+tant qu'aucun plafond n'est atteint. En Monte-Carlo, le témoin d'une simulation
+utilise les mêmes versements tirés que les placements de cette simulation.
 """
 
 import numpy as np
@@ -467,7 +479,10 @@ def projeter_deterministe(placement, annees, inflation, ps_global,
     en euros d'aujourd'hui, voir en-tête du fichier), "gain_nominal_deflate"
     (ancienne définition : gain nominal / inflation cumulée), "verse_reel" (total
     versé en euros d'aujourd'hui) et "poches_capital_reel" si le placement a des
-    poches.
+    poches. Trois clés « témoin » décrivent un compte à 0 % qui recevrait tous les
+    versements programmés (capital initial + versements mensuels, avant plafond) :
+    "temoin_capital_nominal", "temoin_capital_reel" et "temoin_gain_reel" (gain en
+    pouvoir d'achat du témoin : toujours <= 0 si l'inflation est positive).
     """
     poches = placement.poches_effectives()
     poids = placement.poids_poches()
@@ -492,6 +507,10 @@ def projeter_deterministe(placement, annees, inflation, ps_global,
     capitaux = [placement.capital_initial * w for w in poids]
     total_verse = placement.capital_initial
     verse_reel = float(placement.capital_initial)   # en euros d'aujourd'hui (F(0) = 1)
+    # Témoin « compte à 0 % » : TOUS les versements programmés du placement (avant
+    # plafond), laissés sans aucun rendement.
+    verse_prevu = float(placement.capital_initial)
+    verse_prevu_reel = float(placement.capital_initial)
     historique = []
 
     for annee in range(1, annees + 1):
@@ -506,6 +525,10 @@ def projeter_deterministe(placement, annees, inflation, ps_global,
             total_verse += v
             # versement en fin de mois, déflaté à son mois (inflation constante)
             verse_reel += v / (1 + inflation) ** (annee - 1 + (mois + 1) / MOIS_PAR_AN)
+            # témoin : le versement programmé, même si le plafond le refuse
+            verse_prevu += placement.versement_mensuel
+            verse_prevu_reel += placement.versement_mensuel / (
+                (1 + inflation) ** (annee - 1 + (mois + 1) / MOIS_PAR_AN))
 
         if placement.rebalancement == "annuel" and nb > 1:
             total = sum(capitaux)
@@ -526,6 +549,9 @@ def projeter_deterministe(placement, annees, inflation, ps_global,
             "gain_reel": (gain + total_verse) / facteur_inflation - verse_reel,
             "gain_nominal_deflate": gain / facteur_inflation,
             "verse_reel": verse_reel,
+            "temoin_capital_nominal": verse_prevu,
+            "temoin_capital_reel": verse_prevu / facteur_inflation,
+            "temoin_gain_reel": verse_prevu / facteur_inflation - verse_prevu_reel,
         }
         if nb > 1:
             entree["poches_capital_reel"] = {
@@ -574,6 +600,9 @@ def calculer_mc(placement, annees, aleas, inflations_annuelles, ps_global,
         resultats   : dict avec "capital_nominal", "capital_reel",
                       "gain_nominal", "gain_reel" (en pouvoir d'achat, voir
                       en-tête), "gain_nominal_deflate" (ancienne définition),
+                      et les trois clés « témoin » "temoin_capital_nominal",
+                      "temoin_capital_reel", "temoin_gain_reel" (compte à 0 %
+                      recevant tous les versements programmés, avant plafond),
                       chacun (n_simulations, annees).
         poches_reel : dict {nom_poche: capital réel (n_simulations, annees)}
                       si le placement a plusieurs poches, sinon None.
@@ -595,12 +624,18 @@ def calculer_mc(placement, annees, aleas, inflations_annuelles, ps_global,
     capital = np.broadcast_to(float(placement.capital_initial) * poids, (n_simulations, nb)).copy()
     total_verse = np.full(n_simulations, float(placement.capital_initial))
     verse_reel = np.full(n_simulations, float(placement.capital_initial))  # euros d'aujourd'hui
+    # Témoin « compte à 0 % » : tous les versements programmés (tirés), avant plafond
+    verse_prevu = np.full(n_simulations, float(placement.capital_initial))
+    verse_prevu_reel = np.full(n_simulations, float(placement.capital_initial))
 
     capital_nominal_hist = np.zeros((n_simulations, annees))
     capital_reel_hist = np.zeros((n_simulations, annees))
     gain_nominal_hist = np.zeros((n_simulations, annees))
     gain_reel_hist = np.zeros((n_simulations, annees))
     gain_deflate_hist = np.zeros((n_simulations, annees))
+    temoin_nominal_hist = np.zeros((n_simulations, annees))
+    temoin_reel_hist = np.zeros((n_simulations, annees))
+    temoin_gain_hist = np.zeros((n_simulations, annees))
     poches_hist = ({pk.nom: np.zeros((n_simulations, annees)) for pk in poches}
                    if nb > 1 else None)
 
@@ -624,6 +659,12 @@ def calculer_mc(placement, annees, aleas, inflations_annuelles, ps_global,
             total_verse = total_verse + v
             # versement en fin de mois, déflaté à son mois (interpolation géométrique)
             verse_reel = verse_reel + v / (f_debut * facteur_infl_annee ** ((mois + 1) / MOIS_PAR_AN))
+            # témoin : le versement programmé de ce placement (hors débordement reçu
+            # d'un autre placement, qui est déjà programmé chez lui), plafond ignoré
+            v_prevu = versements_annuels[:, i]
+            verse_prevu = verse_prevu + v_prevu
+            verse_prevu_reel = verse_prevu_reel + v_prevu / (
+                f_debut * facteur_infl_annee ** ((mois + 1) / MOIS_PAR_AN))
 
         if placement.rebalancement == "annuel" and nb > 1:
             capital = capital.sum(axis=1, keepdims=True) * poids[None, :]
@@ -640,6 +681,9 @@ def calculer_mc(placement, annees, aleas, inflations_annuelles, ps_global,
         gain_nominal_hist[:, i] = gain
         gain_reel_hist[:, i] = (gain + total_verse) / f_inflation - verse_reel
         gain_deflate_hist[:, i] = gain / f_inflation
+        temoin_nominal_hist[:, i] = verse_prevu
+        temoin_reel_hist[:, i] = verse_prevu / f_inflation
+        temoin_gain_hist[:, i] = verse_prevu / f_inflation - verse_prevu_reel
         if poches_hist is not None:
             for k, pk in enumerate(poches):
                 poches_hist[pk.nom][:, i] = capital[:, k] / f_inflation
@@ -650,6 +694,9 @@ def calculer_mc(placement, annees, aleas, inflations_annuelles, ps_global,
         "gain_nominal": gain_nominal_hist,
         "gain_reel": gain_reel_hist,
         "gain_nominal_deflate": gain_deflate_hist,
+        "temoin_capital_nominal": temoin_nominal_hist,
+        "temoin_capital_reel": temoin_reel_hist,
+        "temoin_gain_reel": temoin_gain_hist,
     }
     return resultats, poches_hist
 

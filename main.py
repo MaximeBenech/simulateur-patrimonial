@@ -201,7 +201,7 @@ ldds = Placement(
     capital_initial=10,
     versement_mensuel=0,
     versement_incertitude=0,
-    taux_moyen=0.015,
+    taux_moyen=0.017,
     volatilite=0.0,                 # taux réglementé -> pas de volatilité de rendement
     frais=0.0,
     taux_ps=PS_LIVRETS,
@@ -215,7 +215,7 @@ la = Placement(
     capital_initial=6461.93,
     versement_mensuel=70,
     versement_incertitude=20,
-    taux_moyen=0.015,
+    taux_moyen=0.017,
     volatilite=0.0,                 # taux réglementé -> pas de volatilité de rendement
     frais=0.0,
     taux_ps=PS_LIVRETS,
@@ -275,6 +275,8 @@ for p in pf.placements:
     taux = 100 * p.taux_ps_effectif(pf.ps_global)
     print(f"{p.nom:18}{taux:7.1f}%{p.capital_final():18.0f}{round(p.gain_final()):18.0f}")
 print(f"{'TOTAL':18}{'':8}{pf.capital_total():18.0f}{pf.gain_total():18.0f}")
+print(f"{'Compte à 0 %':18}{'':8}{pf.temoin_capital_total():18.0f}{pf.temoin_gain_total():18.0f}"
+      "   <- tout l'argent programmé laissé sans rendement")
 
 print()
 print("Assurance vie, capital réel final par poche (déterministe) :")
@@ -300,6 +302,9 @@ print(f"Capital réel moyen : {stats['capital_moyen']:.0f} € "
 print(f"Gain (pouvoir d'achat) moyen : {stats['gain_moyen']:.0f} € "
       f"(écart-type {stats['gain_ecart_type']:.0f} €, "
       f"minimum observé {stats['gain_minimum']:.0f} €)")
+print(f"Compte à 0 % (tous les versements programmés, sans rendement) : capital réel "
+      f"{stats['temoin_capital_moyen']:.0f} €, gain en pouvoir d'achat {stats['temoin_gain_moyen']:.0f} €")
+print(f"Le portefeuille finit sous le compte à 0 % dans {100 * stats['proba_sous_temoin']:.1f} % des scénarios")
 print()
 print("Probabilité que le capital réel final soit sous le seuil :")
 for seuil, proba in stats["proba_capital_sous_seuil"].items():
